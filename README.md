@@ -30,7 +30,7 @@ MockMate/
 | Frontend    | React (Vite), TailwindCSS, React Router, Axios, Chart.js     |
 | Backend     | Node.js, Express.js                                           |
 | Database    | MongoDB Atlas (Mongoose)                                      |
-| AI          | OpenAI GPT-4o-mini (interviewer + feedback)                  |
+| AI          | Gemini 2.5 flash (interviewer + feedback)                  |
 | Voice       | `react-speech-recognition` (STT), Browser `SpeechSynthesis` (TTS) |
 | Auth        | JWT + bcrypt                                                  |
 | File Upload | multer + pdf-parse                                            |
@@ -42,7 +42,7 @@ MockMate/
 ### Prerequisites
 - Node.js 18+
 - MongoDB Atlas account
-- OpenAI API key
+- Gemini API key
 
 ### 1. Clone the Repository
 ```bash
@@ -61,7 +61,7 @@ Edit `.env`:
 PORT=5000
 MONGO_URI=mongodb+srv://<user>:<pass>@cluster0.mongodb.net/mockmate
 JWT_SECRET=your_super_secret_key
-OPENAI_API_KEY=sk-your-openai-key
+GEMINI_API_KEY=your-gemini-key
 ```
 
 ### 3. Start the Backend
@@ -97,17 +97,17 @@ Open **http://localhost:5173** in your browser.
 6. **AI Responds** → Questions auto-play via Text-to-Speech
 7. **Adaptive Difficulty** → Interview adjusts based on answer quality
 8. **End Interview** → AI generates score, feedback, gap analysis, and study roadmap
-9. **Feedback Page** → View score, strengths, weaknesses, radar chart, and roadmap
+9. **Feedback Page** → View score, strengths, weaknesses, radar chart, and roadmap ,comparision between user answer and ideal answer to the interviwer asked question
 10. **Dashboard** → Review performance history chart and all past interviews
 
 ### Key AI Features
 | Feature | Implementation |
 |---------|---------------|
-| Resume Skill Extraction | GPT-4o-mini parses PDF text → JSON skills array |
+| Resume Skill Extraction | Gemini-2.5-flash parses PDF text → JSON skills array |
 | Resume-Based Questions | System prompt injects skills list into AI context |
 | Follow-up Intelligence | Short answers (< 30 chars) trigger explicit follow-up instruction |
 | Adaptive Difficulty | 3-message rolling average adjusts `easy/medium/hard` |
-| Interview Memory | Full `messages[]` array sent to OpenAI on every request |
+| Interview Memory | Full `messages[]` array sent to GeminiAI on every request |
 | Feedback Engine | Dedicated evaluation prompt → `score`, `good/bad points`, `gaps`, `roadmap` |
 
 ---
