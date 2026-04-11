@@ -35,6 +35,9 @@ export const startInterview = async (req, res) => {
 
     const user = await User.findById(req.user._id);
     if (!user) return res.status(404).json({ error: 'User not found' });
+    console.log("🔥 USER FROM DB:", user);
+    console.log("🔥 hasResume:", user?.hasResume);
+
     if (!user || !user.hasResume) {
       return res.status(400).json({ error: 'Please upload your resume first.' });
     }
