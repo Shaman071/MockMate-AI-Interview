@@ -9,28 +9,47 @@ import interviewRoutes from './routes/interviews.js';
 
 const app = express();
 
-// Middleware
-app.use(cors());
+// ── CORS ──────────────────────────────────────────────────────
+// Allows requests from local dev AND any Vercel deployment of your app
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://localhost:3000',
+  process.env.FRONTEND_URL, // e.g. https://mockmate-xyz.vercel.app
+].filter(Boolean); // removes undefined if FRONTEND_URL not set
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow server-to-server requests (no origin) and Vercel preview URLs
+    if (!origin || allowedOrigins.includes(origin) || /\.vercel\.app$/.test(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error(`CORS blocked: ${origin}`));
+    }
+  },
+  credentials: true,
+}));
+
+// ── Middleware ────────────────────────────────────────────────
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/upload', uploadRoutes);
+// ── Routes ────────────────────────────────────────────────────
+app.use('/api/auth',       authRoutes);
+app.use('/api/upload',     uploadRoutes);
 app.use('/api/interviews', interviewRoutes);
 
-// Health check
+// ── Health check ──────────────────────────────────────────────
 app.get('/', (req, res) => res.json({ message: 'MockMate API is running!' }));
 
-// Connect to MongoDB and start server
+// ── MongoDB + Server ──────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => {
-    console.log('Connected to MongoDB');
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+    console.log('✅ Connected to MongoDB');
+    app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
   })
   .catch((err) => {
-    console.error('MongoDB connection error:', err.message);
+    console.error('❌ MongoDB connection error:', err.message);
     process.exit(1);
   });
