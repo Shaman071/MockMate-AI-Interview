@@ -5,7 +5,7 @@ import axios from 'axios';
  * Auth token injected by AuthContext on login.
  */
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
+  baseURL: import.meta.env.VITE_API_URL + "/api" || 'http://localhost:5000/api',
 });
 
 // ── Request interceptor: inject token from localStorage on every call ─────────
@@ -29,7 +29,7 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    const status  = error.response?.status;
+    const status = error.response?.status;
     const message = error.response?.data?.message || error.response?.data?.error || error.message;
     console.error(`[API Error] ${status || 'Network'}: ${message}`);
 
