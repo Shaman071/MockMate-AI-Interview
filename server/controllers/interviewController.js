@@ -35,7 +35,9 @@ export const startInterview = async (req, res) => {
 
     const user = await User.findById(req.user._id);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    if (!user.resumeText) return res.status(400).json({ error: 'Please upload your resume first.' });
+    if (!user || !user.hasResume) {
+      return res.status(400).json({ error: 'Please upload your resume first.' });
+    }
 
     console.log(`📋 Resume: ${user.skills?.length ?? 0} skills, ${user.projects?.length ?? 0} projects, level: ${user.experience_level || 'unknown'}`);
 
