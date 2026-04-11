@@ -38,7 +38,7 @@ export const startInterview = async (req, res) => {
     console.log("🔥 USER FROM DB:", user);
     console.log("🔥 hasResume:", user?.hasResume);
 
-    if (!user || !user.hasResume) {
+    if (!user || !user.resumeText || user.resumeText.length < 50) {
       return res.status(400).json({ error: 'Please upload your resume first.' });
     }
 
