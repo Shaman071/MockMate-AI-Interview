@@ -1,14 +1,16 @@
 import axios from 'axios';
 
 /**
- * Axios instance.
- * VITE_API_URL must include /api, e.g:
- *   https://mockmate-ai-interview-1.onrender.com/api
- * Local fallback: http://localhost:5000/api
+ * Safely builds the base URL — works whether VITE_API_URL ends with /api or not.
+ * Examples that all resolve correctly:
+ *   https://mockmate.onrender.com        → https://mockmate.onrender.com/api
+ *   https://mockmate.onrender.com/api    → https://mockmate.onrender.com/api
+ *   https://mockmate.onrender.com/api/   → https://mockmate.onrender.com/api
  */
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
-});
+const rawBase = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const baseURL = rawBase.replace(/\/+$/, '').replace(/\/api$/, '') + '/api';
+
+const api = axios.create({ baseURL });
 
 // ── Request interceptor: inject token from localStorage ───────────────────────
 api.interceptors.request.use(
