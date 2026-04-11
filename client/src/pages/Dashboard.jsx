@@ -36,22 +36,20 @@ export default function Dashboard() {
   const [showUploader, setShowUploader] = useState(false);
   const [refreshingUser, setRefreshingUser] = useState(false);
 
-  // ── Refresh user from DB on every mount ──────────────────────
-  // This fixes the "resume shows not uploaded" bug:
-  // AuthContext stores the login-time snapshot. If the user uploaded a resume
-  // in a previous session, the stored snapshot may be stale.
-  // Fetching /auth/me on mount always gives us the current DB state.
+  // ── Refresh user from DB on mount ────────────────────────────
+  // Ensures resume status is always current even after a previous session
   useEffect(() => {
     const refreshUser = async () => {
       try {
         const { data } = await api.get('/auth/me');
-        updateUser(data);
+        // ✅ Preserve token — /auth/me doesn't return it, but we need it in state
+        updateUser({ ...data, token: user?.token });
       } catch (err) {
         console.error('Failed to refresh user:', err.message);
       }
     };
-    refreshUser();
-  }, []);
+    if (user?.token) refreshUser();
+  }, []); // run once on mount
 
   // ── Fetch past interviews ─────────────────────────────────────
   const fetchInterviews = useCallback(async () => {
@@ -67,15 +65,16 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchInterviews();
-    const handleVisibility = () => { if (!document.hidden) fetchInterviews(); };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    const onVisible = () => { if (!document.hidden) fetchInterviews(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [fetchInterviews]);
 
   // ── Start interview ───────────────────────────────────────────
   const handleStartInterview = async () => {
-    // Guard: require resume before starting
-    if (!user?.hasResume && !user?.skills?.length) {
+    // Check resume using hasResume OR skills (either is enough)
+    const resumeReady = user?.hasResume || (user?.skills?.length > 0);
+    if (!resumeReady) {
       setShowUploader(true);
       alert('Please upload your resume first so the AI can ask targeted questions.');
       return;
@@ -91,8 +90,15 @@ export default function Dashboard() {
   };
 
   // ── Resume upload success ─────────────────────────────────────
+  // ✅ THE KEY FIX: always preserve the existing token when merging upload response
+  // The upload endpoint returns formatUser() which has no `token` field.
+  // Without this, updateUser() wipes the token from localStorage and the next
+  // API call has no Authorization header → 400/401 on /interviews/start.
   const handleResumeSuccess = (updatedUser) => {
-    updateUser(updatedUser);   // Push fresh data into AuthContext
+    updateUser({
+      ...updatedUser,
+      token: user?.token, // preserve existing token
+    });
     setShowUploader(false);
   };
 
@@ -101,7 +107,7 @@ export default function Dashboard() {
     setRefreshingUser(true);
     try {
       const { data } = await api.get('/auth/me');
-      updateUser(data);
+      updateUser({ ...data, token: user?.token }); // ✅ preserve token here too
     } catch (err) {
       console.error('Refresh failed:', err.message);
     } finally {
@@ -114,16 +120,14 @@ export default function Dashboard() {
 
   const chartData = {
     labels: completedInterviews.map((_, idx) => `#${idx + 1}`),
-    datasets: [
-      {
-        label: 'Score',
-        data: completedInterviews.map(i => i.score || 0),
-        backgroundColor: 'rgba(92, 124, 250, 0.6)',
-        borderColor: 'rgba(92, 124, 250, 1)',
-        borderWidth: 2,
-        borderRadius: 6,
-      },
-    ],
+    datasets: [{
+      label: 'Score',
+      data: completedInterviews.map(i => i.score || 0),
+      backgroundColor: 'rgba(92, 124, 250, 0.6)',
+      borderColor: 'rgba(92, 124, 250, 1)',
+      borderWidth: 2,
+      borderRadius: 6,
+    }],
   };
 
   const chartOptions = {
@@ -134,34 +138,24 @@ export default function Dashboard() {
         callbacks: {
           label: ctx => ` Score: ${ctx.raw}/10`,
           title: (items) => {
-            const idx = items[0].dataIndex;
-            const iv = completedInterviews[idx];
+            const iv = completedInterviews[items[0].dataIndex];
             return `${iv.jobRole} — ${iv.difficulty}`;
           },
         },
       },
     },
     scales: {
-      y: {
-        min: 0, max: 10,
-        grid: { color: 'rgba(255,255,255,0.07)' },
-        ticks: { color: '#9ca3af', stepSize: 2 },
-      },
-      x: {
-        grid: { color: 'rgba(255,255,255,0.07)' },
-        ticks: { color: '#9ca3af' },
-      },
+      y: { min: 0, max: 10, grid: { color: 'rgba(255,255,255,0.07)' }, ticks: { color: '#9ca3af', stepSize: 2 } },
+      x: { grid: { color: 'rgba(255,255,255,0.07)' }, ticks: { color: '#9ca3af' } },
     },
   };
 
   // ── Skill gaps ────────────────────────────────────────────────
   const BAD_GAP_STRINGS = ['unable to determine', 'no gaps', 'not applicable', 'n/a', 'unknown'];
-  const allGaps = completedInterviews.flatMap(i => i.technicalGaps || []);
-  const uniqueGaps = [...new Set(allGaps)]
+  const uniqueGaps = [...new Set(completedInterviews.flatMap(i => i.technicalGaps || []))]
     .filter(g => g && !BAD_GAP_STRINGS.some(bad => g.toLowerCase().includes(bad)))
     .slice(0, 6);
 
-  // Resume status derived from hasResume OR skills (either works)
   const hasResume = user?.hasResume || (user?.skills?.length > 0);
   const avgScore = completedInterviews.length > 0
     ? (completedInterviews.reduce((s, i) => s + (i.score || 0), 0) / completedInterviews.length).toFixed(1)
@@ -182,17 +176,14 @@ export default function Dashboard() {
           <div className="text-right">
             <p className="text-white text-sm font-medium">{user?.name}</p>
             <p className="text-gray-400 text-xs">
-              {hasResume
-                ? (user?.experience_level || 'Resume uploaded')
-                : 'No resume yet'}
+              {hasResume ? (user?.experience_level || 'Resume uploaded') : 'No resume yet'}
             </p>
           </div>
           <button
             onClick={logout}
             className="flex items-center gap-2 bg-white/10 hover:bg-white/15 text-gray-300 text-sm px-4 py-2 rounded-xl transition"
           >
-            <LogOut className="w-4 h-4" />
-            Logout
+            <LogOut className="w-4 h-4" /> Logout
           </button>
         </div>
       </nav>
@@ -205,8 +196,7 @@ export default function Dashboard() {
           {/* Start Interview */}
           <div className="glass-card p-6 animate-fade-in">
             <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-              <PlayCircle className="w-5 h-5 text-blue-400" />
-              Start Interview
+              <PlayCircle className="w-5 h-5 text-blue-400" /> Start Interview
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
@@ -214,14 +204,11 @@ export default function Dashboard() {
                 <label className="text-gray-400 text-sm font-medium mb-2 block">Job Role</label>
                 <div className="grid grid-cols-2 gap-2">
                   {JOB_ROLES.map(role => (
-                    <button
-                      key={role}
-                      onClick={() => setJobRole(role)}
+                    <button key={role} onClick={() => setJobRole(role)}
                       className={`py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200
                         ${jobRole === role
                           ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30'
-                          : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}
-                    >
+                          : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}>
                       {role}
                     </button>
                   ))}
@@ -231,14 +218,11 @@ export default function Dashboard() {
                 <label className="text-gray-400 text-sm font-medium mb-2 block">Difficulty</label>
                 <div className="flex flex-col gap-2">
                   {DIFFICULTIES.map(d => (
-                    <button
-                      key={d}
-                      onClick={() => setDifficulty(d)}
+                    <button key={d} onClick={() => setDifficulty(d)}
                       className={`py-2 px-3 rounded-lg text-sm font-medium capitalize transition-all duration-200
                         ${difficulty === d
                           ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30'
-                          : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}
-                    >
+                          : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}>
                       {d}
                     </button>
                   ))}
@@ -253,11 +237,8 @@ export default function Dashboard() {
               </div>
             )}
 
-            <button
-              onClick={handleStartInterview}
-              disabled={starting}
-              className="btn-primary w-full flex items-center justify-center gap-2 text-base py-3"
-            >
+            <button onClick={handleStartInterview} disabled={starting}
+              className="btn-primary w-full flex items-center justify-center gap-2 text-base py-3">
               {starting
                 ? <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 : <><PlayCircle className="w-5 h-5" /> Start Interview — {jobRole} ({difficulty})</>}
@@ -268,8 +249,7 @@ export default function Dashboard() {
           {completedInterviews.length > 0 && (
             <div className="glass-card p-6 animate-fade-in">
               <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-                <BarChart2 className="w-5 h-5 text-blue-400" />
-                Performance History
+                <BarChart2 className="w-5 h-5 text-blue-400" /> Performance History
               </h2>
               <Bar data={chartData} options={chartOptions} />
             </div>
@@ -278,8 +258,7 @@ export default function Dashboard() {
           {/* Past Interviews */}
           <div className="glass-card p-6 animate-fade-in">
             <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-blue-400" />
-              Past Interviews
+              <Briefcase className="w-5 h-5 text-blue-400" /> Past Interviews
             </h2>
             {loadingHistory ? (
               <div className="flex justify-center py-8">
@@ -290,15 +269,11 @@ export default function Dashboard() {
             ) : (
               <div className="space-y-3">
                 {pastInterviews.map(interview => (
-                  <div
-                    key={interview._id}
-                    onClick={() =>
-                      interview.isCompleted
-                        ? navigate(`/feedback/${interview._id}`)
-                        : navigate(`/interview/${interview._id}`)
-                    }
-                    className="flex items-center justify-between p-4 bg-white/5 rounded-xl hover:bg-white/10 transition cursor-pointer group"
-                  >
+                  <div key={interview._id}
+                    onClick={() => interview.isCompleted
+                      ? navigate(`/feedback/${interview._id}`)
+                      : navigate(`/interview/${interview._id}`)}
+                    className="flex items-center justify-between p-4 bg-white/5 rounded-xl hover:bg-white/10 transition cursor-pointer group">
                     <div>
                       <p className="text-white font-medium">{interview.jobRole}</p>
                       <p className="text-gray-400 text-sm capitalize">
@@ -308,13 +283,10 @@ export default function Dashboard() {
                     <div className="flex items-center gap-3">
                       {interview.isCompleted ? (
                         <span className={`flex items-center gap-1 text-sm font-semibold px-3 py-1 rounded-full
-                          ${(interview.score || 0) >= 7
-                            ? 'bg-green-500/20 text-green-400'
-                            : (interview.score || 0) >= 4
-                              ? 'bg-yellow-500/20 text-yellow-400'
+                          ${(interview.score || 0) >= 7 ? 'bg-green-500/20 text-green-400'
+                            : (interview.score || 0) >= 4 ? 'bg-yellow-500/20 text-yellow-400'
                               : 'bg-red-500/20 text-red-400'}`}>
-                          <Star className="w-3.5 h-3.5" />
-                          {interview.score}/10
+                          <Star className="w-3.5 h-3.5" /> {interview.score}/10
                         </span>
                       ) : (
                         <span className="text-yellow-400 text-sm font-medium">In Progress</span>
@@ -331,27 +303,21 @@ export default function Dashboard() {
         {/* ── Right Column ─────────────────────────────────── */}
         <div className="space-y-6">
 
-          {/* Resume Card — fixed logic */}
+          {/* Resume Card */}
           <div className="glass-card p-6 animate-fade-in">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Upload className="w-5 h-5 text-blue-400" />
-                Your Resume
+                <Upload className="w-5 h-5 text-blue-400" /> Your Resume
               </h2>
-              {/* Manual refresh button in case context is stale */}
-              <button
-                onClick={handleRefreshUser}
-                disabled={refreshingUser}
+              <button onClick={handleRefreshUser} disabled={refreshingUser}
                 title="Refresh resume status"
-                className="text-gray-500 hover:text-gray-300 transition"
-              >
+                className="text-gray-500 hover:text-gray-300 transition">
                 <RefreshCw className={`w-4 h-4 ${refreshingUser ? 'animate-spin' : ''}`} />
               </button>
             </div>
 
             {hasResume ? (
               <>
-                {/* Resume uploaded state */}
                 <div className="flex items-center gap-2 mb-3">
                   <CheckCircle2 className="w-4 h-4 text-green-400 flex-shrink-0" />
                   <span className="text-green-400 text-sm font-medium">Resume uploaded</span>
@@ -362,26 +328,19 @@ export default function Dashboard() {
                   )}
                 </div>
 
-                {/* Skills */}
                 {user?.skills?.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mb-4">
                     {user.skills.slice(0, 12).map(skill => (
-                      <span
-                        key={skill}
-                        className="bg-blue-500/20 text-blue-300 px-2.5 py-0.5 rounded-full text-xs font-medium"
-                      >
+                      <span key={skill} className="bg-blue-500/20 text-blue-300 px-2.5 py-0.5 rounded-full text-xs font-medium">
                         {skill}
                       </span>
                     ))}
                     {user.skills.length > 12 && (
-                      <span className="text-gray-500 text-xs px-2 py-0.5">
-                        +{user.skills.length - 12} more
-                      </span>
+                      <span className="text-gray-500 text-xs px-2 py-0.5">+{user.skills.length - 12} more</span>
                     )}
                   </div>
                 )}
 
-                {/* Projects */}
                 {user?.projects?.length > 0 && (
                   <div className="mb-4 space-y-2">
                     <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">Projects</p>
@@ -396,24 +355,17 @@ export default function Dashboard() {
                   </div>
                 )}
 
-                {/* Update / Cancel toggle */}
-                <button
-                  onClick={() => setShowUploader(v => !v)}
-                  className="flex items-center gap-2 w-full justify-center bg-white/10 hover:bg-white/15 text-gray-300 text-sm font-medium px-4 py-2 rounded-xl transition"
-                >
-                  {showUploader
-                    ? <><X className="w-4 h-4" /> Cancel</>
-                    : <><FileText className="w-4 h-4" /> Update Resume</>}
+                <button onClick={() => setShowUploader(v => !v)}
+                  className="flex items-center gap-2 w-full justify-center bg-white/10 hover:bg-white/15 text-gray-300 text-sm font-medium px-4 py-2 rounded-xl transition">
+                  {showUploader ? <><X className="w-4 h-4" /> Cancel</> : <><FileText className="w-4 h-4" /> Update Resume</>}
                 </button>
               </>
             ) : (
-              /* No resume state */
               <p className="text-gray-400 text-sm mb-4">
                 Upload your resume so the AI can ask targeted questions based on your projects and skills.
               </p>
             )}
 
-            {/* Uploader — shown when no resume OR when updating */}
             {(showUploader || !hasResume) && (
               <div className="mt-4">
                 <ResumeUploader onSuccess={handleResumeSuccess} />
@@ -424,15 +376,13 @@ export default function Dashboard() {
           {/* Skill Gaps */}
           <div className="glass-card p-6 animate-fade-in">
             <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-orange-400" />
-              Skill Gaps
+              <AlertCircle className="w-5 h-5 text-orange-400" /> Skill Gaps
             </h2>
             {uniqueGaps.length > 0 ? (
               <ul className="space-y-2">
                 {uniqueGaps.map(gap => (
                   <li key={gap} className="flex items-center gap-2 text-gray-300 text-sm">
-                    <span className="w-1.5 h-1.5 bg-orange-400 rounded-full flex-shrink-0" />
-                    {gap}
+                    <span className="w-1.5 h-1.5 bg-orange-400 rounded-full flex-shrink-0" />{gap}
                   </li>
                 ))}
               </ul>
@@ -448,8 +398,7 @@ export default function Dashboard() {
           {/* Stats */}
           <div className="glass-card p-6 animate-fade-in">
             <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <Target className="w-5 h-5 text-green-400" />
-              Stats
+              <Target className="w-5 h-5 text-green-400" /> Stats
             </h2>
             <div className="space-y-3">
               <div className="flex justify-between text-sm">
@@ -463,9 +412,7 @@ export default function Dashboard() {
               {avgScore && (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-400">Avg. Score</span>
-                  <span className={`font-semibold
-                    ${parseFloat(avgScore) >= 7 ? 'text-green-400' :
-                      parseFloat(avgScore) >= 4 ? 'text-yellow-400' : 'text-red-400'}`}>
+                  <span className={`font-semibold ${parseFloat(avgScore) >= 7 ? 'text-green-400' : parseFloat(avgScore) >= 4 ? 'text-yellow-400' : 'text-red-400'}`}>
                     {avgScore}/10
                   </span>
                 </div>

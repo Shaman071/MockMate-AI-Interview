@@ -3,20 +3,23 @@ import api from '../utils/api';
 
 const AuthContext = createContext(null);
 
-/**
- * AuthProvider wraps the app and provides auth state + methods to all children.
- */
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true); // true while checking localStorage
+  const [loading, setLoading] = useState(true);
 
-  // On mount, restore auth state from localStorage
+  // Restore auth state from localStorage on mount
   useEffect(() => {
-    const storedUser = localStorage.getItem('mockmate_user');
-    if (storedUser) {
-      const parsed = JSON.parse(storedUser);
-      setUser(parsed);
-      api.defaults.headers.common['Authorization'] = `Bearer ${parsed.token}`;
+    const stored = localStorage.getItem('mockmate_user');
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        setUser(parsed);
+        if (parsed.token) {
+          api.defaults.headers.common['Authorization'] = `Bearer ${parsed.token}`;
+        }
+      } catch {
+        localStorage.removeItem('mockmate_user');
+      }
     }
     setLoading(false);
   }, []);
@@ -34,13 +37,21 @@ export const AuthProvider = ({ children }) => {
   };
 
   /**
-   * Update local user state (e.g. after resume upload)
+   * Merge partial updates into the current user.
+   * ✅ ALWAYS preserves the token — endpoints like /upload and /auth/me
+   *    don't return a token, so without this the token gets wiped and
+   *    the next API call has no Authorization header.
    */
   const updateUser = (updates) => {
     setUser((prev) => {
-      const updated = { ...prev, ...updates };
-      localStorage.setItem('mockmate_user', JSON.stringify(updated));
-      return updated;
+      const merged = {
+        ...prev,
+        ...updates,
+        // Never let a token-less response overwrite a valid existing token
+        token: updates.token || prev?.token,
+      };
+      localStorage.setItem('mockmate_user', JSON.stringify(merged));
+      return merged;
     });
   };
 
