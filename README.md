@@ -3,6 +3,13 @@
 > A production-ready, voice-based AI technical interview platform built with the MERN stack and OpenAI.
 
 ---
+## 🚀 Live Demo
+
+This project is deployed and fully functional:
+
+- 🌐 Frontend: [MockMate AI](https://mock-mate-ai-interview-8a1i1reoo-shaman071s-projects.vercel.app)
+- ⚙️ Backend API: [Render Server](https://mockmate-ai-interview-1.onrender.com)
+> ⚠️ Note: Backend may take ~30–50 seconds to respond initially due to Render free tier.
 
 ## 🏗 Architecture Overview
 
